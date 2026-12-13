@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>狼人殺（標準版）</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3eee3;--fg:#241c14;--card:#fffdf7;--bd:#cdb98f;--ac:#a63d2a;--mut:#7a6a55;--ok:#15803d;--bad:#b91c1c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1712;--fg:#f1e6d0;--card:#2a2219;--bd:#6b5535;--ac:#e0674f;--mut:#b5a285;color-scheme:dark}}
+body.night{--bg:#0b1020;--fg:#dfe6ff;--card:#151c36;--bd:#34406b;--ac:#7c9cff;--mut:#9aa7d6;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Noto Sans TC","PingFang TC",system-ui,sans-serif;transition:background .6s,color .6s}
+#app{max-width:760px;margin:0 auto;padding:14px}
+h1{margin:.2em 0;color:var(--ac);font-family:Georgia,"Noto Serif TC",serif}
+h2,h3{margin:.9em 0 .4em}
+.c{color:var(--mut);margin:.4em 0}
+input[type=text],input:not([type]){width:100%;padding:10px;border:2px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg);font-size:16px;margin:6px 0}
+button{padding:10px 14px;border:0;border-radius:8px;background:var(--ac);color:#fff;font-size:16px;cursor:pointer;margin:4px 4px 4px 0}
+button:disabled{opacity:.4;cursor:default}
+button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}
+button.bad{background:var(--bad)}button.ok{background:var(--ok)}
+.card{background:var(--card);border:2px solid var(--bd);border-radius:10px;padding:8px 10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}
+.pl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.pl .card.dead{opacity:.45}.pl .card.me{border-color:var(--ac)}.pl .card.talk{box-shadow:0 0 0 3px var(--ok);border-color:var(--ok)}
+.seat{display:inline-block;min-width:1.6em;text-align:center;background:var(--ac);color:#fff;border-radius:6px;padding:0 4px;margin-right:4px;font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.banner{text-align:center;padding:14px 10px;border-radius:12px;background:var(--card);border:2px solid var(--ac);margin:10px 0}
+.banner b{font-size:22px;display:block}
+.act{background:var(--card);border:3px solid var(--ac);border-radius:12px;padding:12px;margin:10px 0}
+.act h3{margin-top:0}
+.tg{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:8px}
+.tg button{margin:0;text-align:left}
+.tg button.sel{outline:3px solid #ffd54a}
+.log{font-size:14px;color:var(--mut);max-height:230px;overflow:auto}
+.win{text-align:center;font-size:24px;font-weight:800;padding:14px;background:var(--card);border:3px solid var(--ac);border-radius:12px;margin:10px 0}
+.voice{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--card);border:2px solid var(--bd);border-radius:10px;padding:8px 10px;margin:10px 0}
+.chip{padding:3px 10px;border-radius:99px;font-size:14px;color:#fff}.chip.on{background:var(--ok)}.chip.off{background:#6b7280}
+#toast{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom,0px));text-align:center;pointer-events:none;z-index:70}
+#toast span{background:#000c;color:#fff;padding:8px 14px;border-radius:8px}
+#verbar{position:fixed;left:0;right:0;bottom:0;background:#7f1d1d;color:#fff;padding:10px 14px;font-size:14px;z-index:80;display:none}
+summary{cursor:pointer;margin:8px 0;font-weight:600}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:5px 8px;text-align:center}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<div id="verbar"></div>
+<script src="/engine.js?v=w1"></script>
+<script>
+const {RN,RDESC}=WW;
+const PAGE_VER='w1',EXPECT_SV=1;
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const sv=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let me={id:ls('ww_id')||('u'+Math.random().toString(36).slice(2,12)+Date.now().toString(36)),name:ls('ww_name')||''};
+sv('ww_id',me.id);
+let ws=null,rooms=[],room=null,online=false,retry=0,off=0,armExplode=false,svSeen;
+const toast=m=>{const t=$('#toast');if(!t)return;t.innerHTML='<span>'+esc(m)+'</span>';setTimeout(()=>{t.innerHTML=''},2600)};
+const send=o=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(o));else toast('尚未連線，請稍候')};
+function checkVer(sv){const b=$('#verbar');if(!b)return;if(sv!==EXPECT_SV||WW.VERSION!==PAGE_VER){b.style.display='block';b.textContent='⚠️ 檔案版本不一致，請把 server.js、public/index.html、public/engine.js 都重新上傳成最新版，等 Render 重新部署完成後再重新整理。（頁面 '+PAGE_VER+'／規則檔 '+WW.VERSION+'／伺服器 '+(sv===undefined?'舊版':'v'+sv)+'）'}else b.style.display='none'}
+function connect(){
+  ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
+  ws.onopen=()=>{online=true;retry=0;conn();send({t:'hello',id:me.id})};
+  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}checkVer(m.sv);
+    if(m.t=='lobby'){rooms=m.rooms;if(!room)list()}
+    else if(m.t=='room'){off=m.st.now-Date.now();room=m.st;armExplode=false;render()}
+    else if(m.t=='left'){room=null;voiceStop();render()}
+    else if(m.t=='rtc')onRtc(m.from,m.data);
+    else if(m.t=='err')toast(m.m)};
+  ws.onclose=()=>{online=false;conn();setTimeout(connect,Math.min(5000,1000+retry++*500))};
+  ws.onerror=()=>{try{ws.close()}catch(e){}};
+}
+setInterval(()=>{if(ws&&ws.readyState==1)ws.send('{"t":"ping"}')},25000);
+function conn(){const el=$('#conn');if(el)el.textContent=(online?'🟢 已連線':'🔴 連線中…（第一次開啟可能要等約 1 分鐘）')+'　版本 '+PAGE_VER}
+const getName=()=>{me.name=($('#nm')?$('#nm').value:me.name).trim();sv('ww_name',me.name);return me.name};
+const create=()=>{if(!getName())return toast('請先輸入暱稱');send({t:'create',name:me.name})};
+const join=c=>{if(!getName())return toast('請先輸入暱稱');send({t:'join',code:c,name:me.name})};
+const joinByCode=()=>{const c=($('#rc').value||'').trim();if(c)join(c)};
+const leave=()=>{send({t:'leave'});room=null;voiceStop();render()};
+const doAct=d=>send({t:'act',d});
+const startGame=()=>send({t:'start'}),addBot=()=>send({t:'addBot'}),delBot=()=>send({t:'delBot'}),again=()=>send({t:'again'});
+function explode(){if(!armExplode){armExplode=true;render();return}armExplode=false;doAct({a:'explode'})}
+
+/* ---------- 語音（WebRTC，伺服器只負責轉送連線訊息） ---------- */
+const V={on:false,muted:false,stream:null,pcs:{},audios:{},q:{}};
+async function voiceStart(){
+  if(V.on)return;
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)||typeof RTCPeerConnection==='undefined')return toast('這個瀏覽器不支援語音，請改用最新版 Chrome 或 Safari');
+  try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}catch(e){return toast('無法開啟麥克風：'+(e.message||e.name)+'。請允許網站使用麥克風')}
+  V.on=true;V.stream.getAudioTracks().forEach(t=>{t.enabled=false});
+  send({t:'voice',on:true});applyVoice();render();
+}
+function voiceStop(){
+  Object.keys(V.pcs).forEach(closePc);
+  if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}
+  if(V.on){V.on=false;send({t:'voice',on:false})}
+}
+function closePc(id){try{V.pcs[id].close()}catch(e){}delete V.pcs[id];delete V.q[id];const a=V.audios[id];if(a){a.srcObject=null;a.remove();delete V.audios[id]}}
+function makePc(id){
+  const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});
+  V.pcs[id]=pc;V.q[id]=[];
+  V.stream.getTracks().forEach(t=>pc.addTrack(t,V.stream));
+  pc.onicecandidate=e=>{if(e.candidate)send({t:'rtc',to:id,data:{c:e.candidate}})};
+  pc.ontrack=e=>{let a=V.audios[id];if(!a){a=document.createElement('audio');a.autoplay=true;document.body.appendChild(a);V.audios[id]=a}a.srcObject=e.streams[0];if(a.play)a.play().catch(()=>{});applyVoice()};
+  if(me.id<id)pc.onnegotiationneeded=async()=>{try{await pc.setLocalDescription(await pc.createOffer());send({t:'rtc',to:id,data:{d:pc.localDescription}})}catch(e){}};
+  return pc;
+}
+async function onRtc(from,data){
+  if(!V.on||!data)return;
+  const pc=V.pcs[from]||makePc(from);
+  try{
+    if(data.d){
+      await pc.setRemoteDescription(data.d);
+      (V.q[from]||[]).splice(0).forEach(c=>pc.addIceCandidate(c).catch(()=>{}));
+      if(data.d.type==='offer'){await pc.setLocalDescription(await pc.createAnswer());send({t:'rtc',to:from,data:{d:pc.localDescription}})}
+    }else if(data.c){if(pc.remoteDescription)await pc.addIceCandidate(data.c);else V.q[from].push(data.c)}
+  }catch(e){}
+}
+function syncPeers(){
+  if(!V.on||!room)return;
+  const ids=(room.voiceOn||[]).filter(x=>x!==me.id);
+  ids.forEach(id=>{if(!V.pcs[id])makePc(id)});
+  Object.keys(V.pcs).forEach(id=>{if(!ids.includes(id))closePc(id)});
+}
+function applyVoice(){
+  const v=room&&room.me&&room.me.voice||{mic:false,hearFrom:[]};
+  if(V.stream)V.stream.getAudioTracks().forEach(t=>{t.enabled=!!v.mic&&!V.muted});
+  Object.entries(V.audios).forEach(([id,a])=>{a.muted=!v.hearFrom.includes(id)});
+}
+const toggleMute=()=>{V.muted=!V.muted;applyVoice();render()};
+function voiceHtml(v){
+  if(!V.on)return `<div class="voice"><button onclick="voiceStart()">🎙️ 開啟語音（麥克風）</button><span class="c">按下後瀏覽器會詢問麥克風權限。沒有開語音也可以玩，但聽不到別人說話。</span></div>`;
+  const mic=v.me&&v.me.voice&&v.me.voice.mic,hear=v.me&&v.me.voice?v.me.voice.hearFrom.length:0;
+  const peers=Object.keys(V.pcs).length;
+  return `<div class="voice"><span class="chip ${mic&&!V.muted?'on':'off'}">${mic?(V.muted?'🔇 你已靜音':'🎤 現在可以說話'):'🔇 現在不能說話'}</span><span class="chip ${hear?'on':'off'}">${hear?'🔊 聽得到 '+hear+' 人':'🔈 現在聽不到'}</span><span class="c">已連線語音玩家：${peers}</span><button class="g" onclick="toggleMute()">${V.muted?'取消靜音':'靜音'}</button><button class="g" onclick="voiceStop();render()">關閉語音</button></div>`;
+}
+
+/* ---------- 畫面 ---------- */
+const seatTag=p=>`<span class="seat">${p.seat}</span>`;
+const secs=()=>room&&room.deadline?Math.max(0,Math.ceil((room.deadline-(Date.now()+off))/1000)):0;
+const STEPTXT={guard:'守衛請睜眼',wolf:'狼人請睜眼',witch:'女巫請睜眼',seer:'預言家請睜眼'};
+function phaseInfo(v){
+  switch(v.phase){
+    case 'night':return ['🌙 天黑請閉眼',v.step?STEPTXT[v.step]:''];
+    case 'signup':return ['🏅 警長競選','想當警長的玩家請「上警」'];
+    case 'candSpeech':return ['🎤 警長候選人發言',''];
+    case 'svote':return ['🗳️ 警長投票','沒有上警的玩家投票'];
+    case 'speak':return ['☀️ 白天發言','依序發言，警長最後'];
+    case 'vote':return ['🗳️ 放逐投票',v.pool?'平票加賽':'票數最多的人出局'];
+    case 'pk':return ['⚔️ 平票加賽發言',''];
+    case 'last':return ['💬 遺言',''];
+    case 'hunter':return ['🔫 獵人開槍',''];
+    case 'badge':return ['🏅 移交警徽',''];
+    case 'over':return ['🏁 遊戲結束',''];
+  }return ['',''];
+}
+function promptHtml(v){
+  const pr=v.me&&v.me.prompt,by={};v.players.forEach(p=>by[p.id]=p);
+  const tgs=(list,fn,skip,sel)=>`<div class="tg">${list.map(id=>`<button class="${sel&&sel[id]?'sel':''}" onclick="${fn}('${id}')">${seatTag(by[id])}${esc(by[id].name)}${sel&&sel[id]?' ✔':''}</button>`).join('')}${skip?`<button class="g" onclick="${fn}(null)">${esc(skip)}</button>`:''}</div>`;
+  if(!pr){
+    if(v.me&&v.me.alive===false&&v.phase!=='over')return `<div class="act"><b>💀 你已出局</b><p class="c">你可以繼續旁聽白天的發言，但不能說話、也不能投票。</p></div>`;
+    if(v.phase==='night')return `<div class="act"><b>🌙 天黑了，請閉眼</b><p class="c">${v.me&&v.me.alive===false?'你已出局。':'現在不是你的回合，請等待天亮。'}</p></div>`;
+    return '';
+  }
+  const cd=`<span class="c">　剩 <span class="cd">${secs()}</span> 秒</span>`;
+  const head=`<h3>${esc(pr.text)}${cd}</h3>`;
+  switch(pr.k){
+    case 'guard':return `<div class="act">${head}${v.me.lastGuard?'<p class="c">昨晚守護的人今晚不能再守護。</p>':''}${tgs(pr.targets,'pAct','不守護'.length?pr.skip:'')}</div>`.replace(/pAct\(/g,"actTarget('guard',");
+    case 'wolf':{const sel={};Object.values(pr.votes||{}).forEach(t=>{if(t)sel[t]=true});
+      const mates=(v.me.wolves||[]).map(id=>by[id]).filter(Boolean).map(p=>seatTag(p)+esc(p.name)+(p.id===me.id?'（你）':'')).join('　');
+      const vv=Object.entries(pr.votes||{}).map(([a,t])=>`${esc(by[a]?by[a].name:'?')} → ${t?esc(by[t].name):'不殺'}`).join('；');
+      return `<div class="act">${head}<p class="c">你的狼隊友：${mates}</p>${vv?`<p class="c">目前的選擇：${vv}（全員一致就會提前結束）</p>`:''}${tgs(pr.targets,'pA',pr.skip,sel).replace(/pA\(/g,"actTarget('wolf',")}</div>`}
+    case 'seer':return `<div class="act">${head}${tgs(pr.targets,'pA').replace(/pA\(/g,"actTarget('seer',")}</div>`;
+    case 'witch':return `<div class="act">${head}<p class="c">解藥：${v.me.potions&&v.me.potions.heal?'還有':'已用完'}　毒藥：${v.me.potions&&v.me.potions.poison?'還有':'已用完'}（同一晚只能用一瓶）</p>
+      ${pr.canSave?`<button class="ok" onclick="doAct({a:'witch',use:'save'})">💊 用解藥救 ${esc(by[pr.victim].name)}</button>`:''}
+      <button class="g" onclick="doAct({a:'witch',use:'skip'})">什麼都不用</button>
+      ${pr.canPoison?`<h3>或使用毒藥：</h3>${tgs(pr.targets,'pA').replace(/pA\(/g,"poison(")}`:''}</div>`;
+    case 'signup':return `<div class="act">${head}<button class="ok" onclick="doAct({a:'run',on:true})">🏅 我要上警</button><button class="g" onclick="doAct({a:'run',on:false})">不上警</button></div>`;
+    case 'speech':return `<div class="act">${head}<p class="c">輪到你說話了，麥克風已開啟。說完請按「結束發言」。</p><button onclick="doAct({a:'endspeech'})">✅ 結束發言</button></div>`;
+    case 'vote':return `<div class="act">${head}${tgs(pr.targets,'pA',pr.skip).replace(/pA\(/g,"actTarget('vote',")}</div>`;
+    case 'hunter':return `<div class="act">${head}${tgs(pr.targets,'pA',pr.skip).replace(/pA\(/g,"actTarget('hunter',")}</div>`;
+    case 'badge':return `<div class="act">${head}${tgs(pr.targets,'pA',pr.skip).replace(/pA\(/g,"actTarget('badge',")}</div>`;
+  }return '';
+}
+const actTarget=(a,t)=>doAct({a,target:t});
+const poison=t=>doAct({a:'witch',use:'poison',target:t});
+function lobbyPage(){
+  if(!$('#nm')){
+    $('#app').innerHTML=`<h1>🐺 狼人殺（標準版）</h1><p class="c" id="conn"></p>
+<p class="c">6～12 人，內建語音：夜晚只有狼人能互相聽到彼此，白天輪到誰發言就只聽得到誰。同名玩家會自動加上數字。</p>
+<input id="nm" placeholder="你的暱稱" maxlength="12" value="${esc(me.name)}" oninput="getName()">
+<button onclick="create()">＋ 建立房間</button>
+<div class="row"><input id="rc" placeholder="輸入房號加入" inputmode="numeric" maxlength="4" style="margin:0"><button onclick="joinByCode()" style="margin:0">加入</button></div>
+<h3>等待中的房間</h3><div id="list"></div>
+<details><summary>標準規則說明</summary><div class="c">${rulesHtml()}</div></details>`;
+  }
+  conn();list();
+}
+function rulesHtml(){
+  return `<p><b>人數與角色：</b>6～12 人。12 人標準局：4 狼人、4 平民、預言家、女巫、獵人、守衛；9～11 人：3～4 狼人 + 平民 + 預言家、女巫、獵人；6～8 人：精簡配置。</p>
+<p><b>夜晚順序：</b>守衛 → 狼人 → 女巫 → 預言家。守衛不能連兩晚守同一人，守衛和女巫同晚救同一人，那人反而會死。女巫解藥只有第一晚能救自己，同晚只能用一瓶藥。</p>
+<p><b>白天：</b>公布死訊（只有第一夜死者有遺言）→ 第一天、9 人以上先選警長（警長 1.5 票、最後發言）→ 依序發言 → 投票放逐，票數最多者出局並留遺言；平票的人加賽發言再投一次，還平票就是平安日。</p>
+<p><b>特殊：</b>狼人白天可以自爆（立刻出局、白天直接結束）。獵人死亡時可帶走一人，被毒死除外。警長死亡要移交警徽。</p>
+<p><b>勝負（屠邊）：</b>狼人全死，好人勝；平民全死或神職（預言家、女巫、獵人、守衛）全死，狼人勝。</p>`;
+}
+function list(){
+  const el=$('#list');if(!el)return;
+  el.innerHTML=rooms.length?rooms.map(r=>`<div class="card row"><span>房間 ${esc(r.code)}｜房主 ${esc(r.host)}｜${r.n}/12 人</span><button onclick="join('${esc(r.code)}')">加入</button></div>`).join(''):'<p class="c">目前沒有房間，建立一個吧！</p>';
+}
+function roomPage(){
+  const v=room,a=$('#app'),isHost=v.host===me.id,mine=v.players.find(p=>p.id===me.id);
+  let h=`<div class="top"><b>房間 ${esc(v.code)}</b><button class="g" onclick="leave()">離開</button></div>`;
+  if(v.status==='lobby'){
+    h+=`<h3>等待玩家（${v.players.length}/12，6 人以上才能開始）</h3><div class="pl">`+v.players.map(p=>`<div class="card${p.id===me.id?' me':''}">${seatTag(p)}${esc(p.name)}${p.id===v.host?' 👑':''}${p.online?'':'（離線）'}${(v.voiceOn||[]).includes(p.id)?' 🎙️':''}</div>`).join('')+'</div>';
+    const n=v.players.length;
+    h+=`<p class="c">請朋友打開這個網站，輸入房號 <b>${esc(v.code)}</b> 加入。</p>`;
+    if(n>=6&&v.comp)h+=`<p class="c">目前 ${n} 人的配置：${Object.entries(v.comp).map(([r,c])=>RN[r]+'×'+c).join('、')}${n>=9?'（會選警長）':''}</p>`;
+    h+=voiceHtml(v);
+    h+=isHost?`<button ${n<6||n>12?'disabled':''} onclick="startGame()">開始遊戲</button><button class="g" ${n>=12?'disabled':''} onclick="addBot()">＋ 電腦玩家</button><button class="g" onclick="delBot()">－ 移除電腦</button>`:'<p class="c">等待房主開始…</p>';
+    a.innerHTML=h;return;
+  }
+  const [t1,t2]=phaseInfo(v),role=v.me&&v.me.role;
+  if(v.status==='over')h+=`<div class="win">🏆 ${esc(v.winner)}獲勝！</div>`+(isHost?'<div style="text-align:center"><button onclick="again()">再來一局</button></div>':'<p class="c" style="text-align:center">等房主開始下一局…</p>');
+  else h+=`<div class="banner"><b>${t1}</b>${t2?`<span class="c">${t2}</span>`:''}<span class="c">第 ${v.round} 天／夜　${v.deadline?'倒數 <span class="cd">'+secs()+'</span> 秒':''}</span></div>`;
+  if(role&&v.status==='play')h+=`<div class="card"><b>你的身分：${RN[role]}</b><div class="c">${esc(RDESC[role])}</div></div>`;
+  if(v.me&&v.me.seerLog&&v.me.seerLog.length){const by={};v.players.forEach(p=>by[p.id]=p);h+=`<div class="card" style="margin-top:8px"><b>🔮 查驗記錄</b><div class="c">${v.me.seerLog.map(x=>`第 ${x.r} 夜：${seatTag(by[x.id])}${esc(by[x.id].name)} 是 <b>${x.wolf?'狼人 🐺':'好人 ✅'}</b>`).join('<br>')}</div></div>`;}
+  h+=promptHtml(v);
+  if(v.me&&v.me.canExplode)h+=`<button class="bad" onclick="explode()">${armExplode?'⚠️ 再按一次確認自爆':'💥 自爆'}</button>`;
+  h+=voiceHtml(v);
+  h+='<div class="pl">'+v.players.map(p=>{
+    const talk=v.cur===p.id&&v.status==='play';
+    return `<div class="card${p.alive?'':' dead'}${p.id===me.id?' me':''}${talk?' talk':''}">${seatTag(p)}<b>${esc(p.name)}</b>${p.id===me.id?'（你）':''}${p.sheriff?' 🏅':''}${talk?' 🎤':''}${(v.cands||[]).includes(p.id)?' 🙋':''}<div class="c">${p.alive?'存活':'💀 出局'}${p.role?'｜'+RN[p.role]:''}${p.online?'':'｜離線'}${p.bot?'｜電腦':''}</div></div>`}).join('')+'</div>';
+  h+='<h3>遊戲記錄</h3><div class="log">'+v.log.slice().reverse().map(l=>'<div>'+esc(l.t)+'</div>').join('')+'</div>';
+  a.innerHTML=h;
+}
+function render(){
+  document.body.classList.toggle('night',!!(room&&room.status==='play'&&room.phase==='night'));
+  if(!room){lobbyPage()}else{roomPage();syncPeers();applyVoice()}
+}
+setInterval(()=>{document.querySelectorAll('.cd').forEach(e=>{e.textContent=secs()})},500);
+render();connect();
+</script>
+</body>
+</html>

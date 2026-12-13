@@ -1,0 +1,16 @@
+{
+  "name": "werewolf-online",
+  "version": "1.0.0",
+  "description": "狼人殺（標準版）— 多人連線＋遊戲內語音",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "jsdom": "^31.3.0",
+    "ws": "^8.23.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
