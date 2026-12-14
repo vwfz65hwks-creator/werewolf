@@ -1,7 +1,7 @@
 /* 狼人殺（標準版）遊戲規則核心 — 伺服器與瀏覽器共用 */
 (function(root){
 'use strict';
-const VERSION='w3';
+const VERSION='w4';
 const RN={wolf:'狼人',villager:'平民',seer:'預言家',witch:'女巫',hunter:'獵人',guard:'守衛'};
 const RDESC={
   wolf:'狼人陣營。每晚和同伴（用語音）討論，一起選一個人殺掉，也可以選擇不殺。白天可以按「自爆」：你立刻出局、沒有遺言，白天直接結束、進入夜晚。目標：讓平民全部出局，或讓神職（預言家、女巫、獵人、守衛）全部出局。',
@@ -97,7 +97,7 @@ function runQueue(st,now){
   if(st.after==='night')startNight(st,now);else dayStart(st,now);
 }
 function dayStart(st,now){
-  st.pkDone=false;
+  st.pkDone=false;st.vh=[];
   if(st.election&&!st.electionDone&&st.round===1)startSignup(st,now);else startSpeak(st,now);
 }
 function startSignup(st,now){
@@ -154,16 +154,24 @@ function tally(st,weighted){
   const max=Math.max(0,...Object.values(c));
   return {c,max,top:Object.keys(c).filter(k=>c[k]===max)};
 }
+function recVote(st,kind,T,outcome){
+  const list=voters(st).map(p=>p.id);
+  const votes=Object.entries(st.votes).map(([from,to])=>({from,to:to||null,w:(kind==='exile'&&st.sheriff===from)?1.5:1}));
+  const idle=list.filter(id=>st.votes[id]===undefined);
+  const tally=Object.entries(T.c).map(([id,n])=>({id,n})).sort((a,b)=>b.n-a.n);
+  (st.vh=st.vh||[]).push({round:st.round,kind,pk:kind==='exile'&&!!st.pool,second:kind==='sheriff'&&!!st.second,votes,idle,tally,outcome});
+  if(st.vh.length>4)st.vh.shift();
+}
 function logVotes(st){
   const e=Object.entries(st.votes);
   L(st,'投票結果：'+(e.length?e.map(([v,t])=>nm(st,v)+(t?' → '+nm(st,t):' 棄票')).join('；'):'沒有人投票'));
 }
 function finishSheriffVote(st,now){
-  logVotes(st);const {top,max}=tally(st,false);
-  if(max===0){L(st,'沒有人投票，本局沒有警長');return startSpeak(st,now)}
-  if(top.length===1){setSheriff(st,top[0]);return startSpeak(st,now)}
-  if(!st.second){L(st,'平票，進行第二輪警長投票');return startSheriffVote(st,now,top,true)}
-  L(st,'再次平票，本局沒有警長');startSpeak(st,now);
+  logVotes(st);const T=tally(st,false),{top,max}=T;
+  if(max===0){recVote(st,'sheriff',T,{type:'none'});L(st,'沒有人投票，本局沒有警長');return startSpeak(st,now)}
+  if(top.length===1){recVote(st,'sheriff',T,{type:'sheriff',ids:[top[0]]});setSheriff(st,top[0]);return startSpeak(st,now)}
+  if(!st.second){recVote(st,'sheriff',T,{type:'tie',ids:top});L(st,'平票，進行第二輪警長投票');return startSheriffVote(st,now,top,true)}
+  recVote(st,'sheriff',T,{type:'tie2',ids:top});L(st,'再次平票，本局沒有警長');startSpeak(st,now);
 }
 function startVote(st,now,pool){
   st.phase='vote';st.pool=pool;st.votes={};st.cur=null;st.deadline=now+D.vote;
@@ -171,14 +179,15 @@ function startVote(st,now,pool){
   L(st,pool?'平票加賽投票（只有未平票的玩家可以投）':'放逐投票開始');
 }
 function finishVote(st,now){
-  logVotes(st);const {top,max}=tally(st,true);
-  if(max===0){L(st,'沒有人投票，今天是平安日');return startNight(st,now)}
-  if(top.length===1)return eliminate(st,top[0],now);
+  logVotes(st);const T=tally(st,true),{top,max}=T;
+  if(max===0){recVote(st,'exile',T,{type:'none'});L(st,'沒有人投票，今天是平安日');return startNight(st,now)}
+  if(top.length===1){recVote(st,'exile',T,{type:'out',ids:[top[0]]});return eliminate(st,top[0],now)}
   if(!st.pkDone){
+    recVote(st,'exile',T,{type:'tie',ids:top});
     st.pkDone=true;st.tied=top;L(st,'平票：'+top.map(i=>nm(st,i)).join('、')+'，進行加賽發言');
     st.phase='pk';st.speakers=top.slice();st.si=-1;return nextSpeaker(st,now);
   }
-  L(st,'再次平票，今天是平安日');startNight(st,now);
+  recVote(st,'exile',T,{type:'tie2',ids:top});L(st,'再次平票，今天是平安日');startNight(st,now);
 }
 function eliminate(st,id,now){
   die(st,id);L(st,nm(st,id)+' 被放逐出局');
@@ -337,7 +346,7 @@ function view(st,id,now){
     deadline:st.deadline||0,now,cur:st.cur||null,players,sheriff:st.sheriff||null,log:st.log.slice(-40),winner:st.winner||'',
     voiceOn:st.voiceOn||[],election:!!st.election,cands:st.phase==='candSpeech'||st.phase==='svote'?st.cands:undefined,
     speakers:['candSpeech','speak','pk'].includes(st.phase)?st.speakers:undefined,si:st.si,pool:st.pool||undefined,
-    potionsLeft:undefined,comp:st.players.length>=6&&st.players.length<=12?compCount(st.players.length):undefined};
+    vh:(st.vh||[]).slice(),vp:(playing&&(st.phase==='vote'||st.phase==='svote'))?{done:Object.keys(st.votes||{}).length,total:voters(st).length,waiting:voters(st).filter(x=>st.votes[x.id]===undefined).map(x=>x.id)}:undefined,potionsLeft:undefined,comp:st.players.length>=6&&st.players.length<=12?compCount(st.players.length):undefined};
   if(playing&&me){
     const plan=voicePlan(st);
     const mine={role:me.role,alive:me.alive,prompt:prompt(st,id),

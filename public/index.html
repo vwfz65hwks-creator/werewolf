@@ -41,6 +41,10 @@ button.bad{background:var(--bad)}button.ok{background:var(--ok)}
 #verbar{position:fixed;left:0;right:0;bottom:0;background:#7f1d1d;color:#fff;padding:10px 14px;font-size:14px;z-index:80;display:none}
 summary{cursor:pointer;margin:8px 0;font-weight:600}
 .rules h4{margin:1.1em 0 .3em;color:var(--ac)}.rules ul,.rules ol{margin:.3em 0;padding-left:1.3em}.rules li{margin:.25em 0}.rules p{margin:.4em 0}.rules table{margin:.5em 0;font-size:15px}.rules th{background:var(--card)}.rules .who{display:inline-block;background:var(--ac);color:#fff;border-radius:6px;padding:0 6px;font-weight:700}
+.votebox{background:var(--card);border:3px solid var(--ac);border-radius:12px;padding:10px 12px;margin:10px 0}
+.votebox h3{margin:0 0 6px}.vrow{padding:6px 8px;margin:6px 0;border-radius:8px;border:1px solid var(--bd)}.vrow.vwin{border:2px solid var(--bad);background:rgba(185,28,28,.12)}
+.vrow .vn{display:inline-block;background:var(--ac);color:#fff;border-radius:99px;padding:0 10px;font-weight:700}.voutcome{margin-top:8px;font-weight:700}
+.vbadge{font-size:13px;margin-top:2px}
 table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:5px 8px;text-align:center}
 </style>
 </head>
@@ -48,10 +52,10 @@ table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);paddi
 <div id="app"></div>
 <div id="toast"></div>
 <div id="verbar"></div>
-<script src="/engine.js?v=w3"></script>
+<script src="/engine.js?v=w4"></script>
 <script>
 const {RN,RDESC}=WW;
-const PAGE_VER='w3',EXPECT_SV=1;
+const PAGE_VER='w4',EXPECT_SV=1;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
@@ -157,6 +161,21 @@ function phaseInfo(v){
     case 'badge':return ['🏅 移交警徽',''];
     case 'over':return ['🏁 遊戲結束',''];
   }return ['',''];
+}
+function voteBox(v){
+  const by={};v.players.forEach(p=>by[p.id]=p);
+  const nm=id=>by[id]?seatTag(by[id])+esc(by[id].name):'?';
+  return (v.vh||[]).map(e=>{
+    const title=e.kind==='sheriff'?(e.second?'🏅 警長投票結果（第二輪）':'🏅 警長投票結果'):(e.pk?'🗳️ 平票加賽投票結果':'🗳️ 放逐投票結果');
+    const top=e.outcome.ids||[];
+    const rows=e.tally.map(t=>{const vs=e.votes.filter(x=>x.to===t.id);
+      return `<div class="vrow${(e.outcome.type==='out'||e.outcome.type==='sheriff')&&top.includes(t.id)?' vwin':''}"><b>${nm(t.id)}</b>　<span class="vn">${t.n} 票</span><div class="c">投給他的人：${vs.map(x=>nm(x.from)+(x.w>1?' 🏅（警長 1.5 票）':'')).join('、')}</div></div>`}).join('');
+    const ab=e.votes.filter(x=>!x.to),id=e.idle||[];
+    const oc={out:'👉 '+(top[0]?nm(top[0]):'')+' 被放逐出局',sheriff:'👉 '+(top[0]?nm(top[0]):'')+' 當選警長',
+      tie:'👉 平票：'+top.map(nm).join('、')+(e.kind==='sheriff'?'，進行第二輪投票':'，先加賽發言再投一次'),
+      tie2:e.kind==='sheriff'?'👉 再次平票，這局沒有警長':'👉 再次平票，今天是平安日',
+      none:e.kind==='sheriff'?'👉 沒有人投票，這局沒有警長':'👉 沒有人投票，今天是平安日'}[e.outcome.type]||'';
+    return `<div class="votebox"><h3>${title}</h3>${rows||'<p class="c">沒有人投給任何人</p>'}${ab.length?`<div class="c">棄票：${ab.map(x=>nm(x.from)).join('、')}</div>`:''}${id.length?`<div class="c">時間到沒投（視為棄票）：${id.map(nm).join('、')}</div>`:''}<div class="voutcome">${oc}</div></div>`}).join('');
 }
 function promptHtml(v){
   const pr=v.me&&v.me.prompt,by={};v.players.forEach(p=>by[p.id]=p);
@@ -355,15 +374,19 @@ function roomPage(){
   }
   const [t1,t2]=phaseInfo(v),role=v.me&&v.me.role;
   if(v.status==='over')h+=`<div class="win">🏆 ${esc(v.winner)}獲勝！</div>`+(isHost?'<div style="text-align:center"><button onclick="again()">再來一局</button></div>':'<p class="c" style="text-align:center">等房主開始下一局…</p>');
-  else h+=`<div class="banner"><b>${t1}</b>${t2?`<span class="c">${t2}</span>`:''}<span class="c">第 ${v.round} 天／夜　${v.deadline?'倒數 <span class="cd">'+secs()+'</span> 秒':''}</span></div>`;
+  else h+=`<div class="banner"><b>${t1}</b>${t2?`<span class="c">${t2}</span>`:''}<span class="c">第 ${v.round} 天／夜　${v.deadline?'倒數 <span class="cd">'+secs()+'</span> 秒':''}</span>${v.vp?`<span class="c">已投票 ${v.vp.done}／${v.vp.total}　${v.vp.waiting.length?'還在等：'+v.vp.waiting.map(id=>{const p=v.players.find(x=>x.id===id);return p?p.seat+'號 '+esc(p.name):''}).join('、'):''}</span>`:''}</div>`;
+  h+=voteBox(v);
   if(role&&v.status==='play')h+=`<div class="card"><b>你的身分：${RN[role]}</b><div class="c">${esc(RDESC[role])}</div></div>`;
   if(v.me&&v.me.seerLog&&v.me.seerLog.length){const by={};v.players.forEach(p=>by[p.id]=p);h+=`<div class="card" style="margin-top:8px"><b>🔮 查驗記錄</b><div class="c">${v.me.seerLog.map(x=>`第 ${x.r} 夜：${seatTag(by[x.id])}${esc(by[x.id].name)} 是 <b>${x.wolf?'狼人 🐺':'好人 ✅'}</b>`).join('<br>')}</div></div>`;}
   h+=promptHtml(v);
   if(v.me&&v.me.canExplode)h+=`<button class="bad" onclick="explode()">${armExplode?'⚠️ 再按一次確認自爆':'💥 自爆'}</button>`;
   h+=voiceHtml(v);
+  const lastV=(v.vh||[])[(v.vh||[]).length-1],voteOf={};
+  if(lastV&&lastV.round===v.round&&!v.vp){lastV.votes.forEach(x=>voteOf[x.from]=x.to);(lastV.idle||[]).forEach(i=>voteOf[i]='idle')}
   h+='<div class="pl">'+v.players.map(p=>{
     const talk=v.cur===p.id&&v.status==='play';
-    return `<div class="card${p.alive?'':' dead'}${p.id===me.id?' me':''}${talk?' talk':''}">${seatTag(p)}<b>${esc(p.name)}</b>${p.id===me.id?'（你）':''}${p.sheriff?' 🏅':''}${talk?' 🎤':''}${(v.cands||[]).includes(p.id)?' 🙋':''}<div class="c">${p.alive?'存活':'💀 出局'}${p.role?'｜'+RN[p.role]:''}${p.online?'':'｜離線'}${p.bot?'｜電腦':''}</div></div>`}).join('')+'</div>';
+    const vb=(p.id in voteOf)?(voteOf[p.id]==='idle'?'🗳️ 沒投':voteOf[p.id]?'🗳️ 投給 '+(v.players.find(x=>x.id===voteOf[p.id])||{seat:'?'}).seat+' 號':'🗳️ 棄票'):'';
+    return `<div class="card${p.alive?'':' dead'}${p.id===me.id?' me':''}${talk?' talk':''}">${seatTag(p)}<b>${esc(p.name)}</b>${p.id===me.id?'（你）':''}${p.sheriff?' 🏅':''}${talk?' 🎤':''}${(v.cands||[]).includes(p.id)?' 🙋':''}<div class="c">${p.alive?'存活':'💀 出局'}${p.role?'｜'+RN[p.role]:''}${p.online?'':'｜離線'}${p.bot?'｜電腦':''}</div>${vb?`<div class="vbadge">${vb}</div>`:''}</div>`}).join('')+'</div>';
   h+='<h3>遊戲記錄</h3><div class="log">'+v.log.slice().reverse().map(l=>'<div>'+esc(l.t)+'</div>').join('')+'</div>';
   h+=rulesBox(v.players.length);a.innerHTML=h;
 }
