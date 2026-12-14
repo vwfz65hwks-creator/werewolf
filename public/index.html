@@ -40,6 +40,7 @@ button.bad{background:var(--bad)}button.ok{background:var(--ok)}
 #toast span{background:#000c;color:#fff;padding:8px 14px;border-radius:8px}
 #verbar{position:fixed;left:0;right:0;bottom:0;background:#7f1d1d;color:#fff;padding:10px 14px;font-size:14px;z-index:80;display:none}
 summary{cursor:pointer;margin:8px 0;font-weight:600}
+.rules h4{margin:1.1em 0 .3em;color:var(--ac)}.rules ul,.rules ol{margin:.3em 0;padding-left:1.3em}.rules li{margin:.25em 0}.rules p{margin:.4em 0}.rules table{margin:.5em 0;font-size:15px}.rules th{background:var(--card)}.rules .who{display:inline-block;background:var(--ac);color:#fff;border-radius:6px;padding:0 6px;font-weight:700}
 table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);padding:5px 8px;text-align:center}
 </style>
 </head>
@@ -47,17 +48,17 @@ table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--bd);paddi
 <div id="app"></div>
 <div id="toast"></div>
 <div id="verbar"></div>
-<script src="/engine.js?v=w1"></script>
+<script src="/engine.js?v=w2"></script>
 <script>
 const {RN,RDESC}=WW;
-const PAGE_VER='w1',EXPECT_SV=1;
+const PAGE_VER='w2',EXPECT_SV=1;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
 const sv=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 let me={id:ls('ww_id')||('u'+Math.random().toString(36).slice(2,12)+Date.now().toString(36)),name:ls('ww_name')||''};
 sv('ww_id',me.id);
-let ws=null,rooms=[],room=null,online=false,retry=0,off=0,armExplode=false,svSeen;
+let ws=null,rooms=[],room=null,online=false,retry=0,off=0,armExplode=false,svSeen,rulesOpen=false;
 const toast=m=>{const t=$('#toast');if(!t)return;t.innerHTML='<span>'+esc(m)+'</span>';setTimeout(()=>{t.innerHTML=''},2600)};
 const send=o=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(o));else toast('尚未連線，請稍候')};
 function checkVer(sv){const b=$('#verbar');if(!b)return;if(sv!==EXPECT_SV||WW.VERSION!==PAGE_VER){b.style.display='block';b.textContent='⚠️ 檔案版本不一致，請把 server.js、public/index.html、public/engine.js 都重新上傳成最新版，等 Render 重新部署完成後再重新整理。（頁面 '+PAGE_VER+'／規則檔 '+WW.VERSION+'／伺服器 '+(sv===undefined?'舊版':'v'+sv)+'）'}else b.style.display='none'}
@@ -195,16 +196,107 @@ function lobbyPage(){
 <button onclick="create()">＋ 建立房間</button>
 <div class="row"><input id="rc" placeholder="輸入房號加入" inputmode="numeric" maxlength="4" style="margin:0"><button onclick="joinByCode()" style="margin:0">加入</button></div>
 <h3>等待中的房間</h3><div id="list"></div>
-<details><summary>標準規則說明</summary><div class="c">${rulesHtml()}</div></details>`;
+${rulesBox(0)}`;
   }
   conn();list();
 }
-function rulesHtml(){
-  return `<p><b>人數與角色：</b>6～12 人。12 人標準局：4 狼人、4 平民、預言家、女巫、獵人、守衛；9～11 人：3～4 狼人 + 平民 + 預言家、女巫、獵人；6～8 人：精簡配置。</p>
-<p><b>夜晚順序：</b>守衛 → 狼人 → 女巫 → 預言家。守衛不能連兩晚守同一人，守衛和女巫同晚救同一人，那人反而會死。女巫解藥只有第一晚能救自己，同晚只能用一瓶藥。</p>
-<p><b>白天：</b>公布死訊（只有第一夜死者有遺言）→ 第一天、9 人以上先選警長（警長 1.5 票、最後發言）→ 依序發言 → 投票放逐，票數最多者出局並留遺言；平票的人加賽發言再投一次，還平票就是平安日。</p>
-<p><b>特殊：</b>狼人白天可以自爆（立刻出局、白天直接結束）。獵人死亡時可帶走一人，被毒死除外。警長死亡要移交警徽。</p>
-<p><b>勝負（屠邊）：</b>狼人全死，好人勝；平民全死或神職（預言家、女巫、獵人、守衛）全死，狼人勝。</p>`;
+function rulesBox(n){return `<details ${rulesOpen?'open':''} ontoggle="rulesOpen=this.open"><summary>📖 規則說明（人數配置、角色能力、遊戲流程）</summary><div class="rules">${rulesHtml(n)}</div></details>`}
+function rulesHtml(cur){
+  const cols=['wolf','villager','seer','witch','hunter','guard'];
+  const icon={wolf:'🐺',villager:'👤',seer:'🔮',witch:'🧪',hunter:'🔫',guard:'🛡️'};
+  let rows='';
+  for(let n=6;n<=12;n++){const c=WW.compCount(n);rows+=`<tr${n===cur?' style="outline:3px solid var(--ac)"':''}><td><b>${n} 人</b></td>${cols.map(r=>`<td>${c[r]||'—'}</td>`).join('')}<td>${n>=9?'有':'無'}</td></tr>`}
+  return `
+<h4>一、人數與角色配置</h4>
+<p>可以 6 到 12 人玩。每個人數的角色數量如下（「—」代表這一局沒有這個角色）：</p>
+<div style="overflow-x:auto"><table><tr><th>人數</th>${cols.map(r=>`<th>${icon[r]}<br>${WW.RN[r]}</th>`).join('')}<th>選警長</th></tr>${rows}</table></div>
+<ul>
+<li><b>12 人是標準局：</b>4 狼人、4 平民，加上 4 位神職（預言家、女巫、獵人、守衛）。</li>
+<li>角色在開局時隨機分配，只有你自己看得到自己的身分；狼人彼此認識。</li>
+<li>死掉的人不會公開身分，要到遊戲結束才一起公開。</li>
+</ul>
+
+<h4>二、兩個陣營與勝利條件</h4>
+<ul>
+<li><b>狼人陣營：</b>所有狼人。</li>
+<li><b>好人陣營：</b>平民 + 神職（預言家、女巫、獵人、守衛）。</li>
+<li><b>好人獲勝：</b>所有狼人都出局。</li>
+<li><b>狼人獲勝：</b>所有平民都出局，<b>或</b>所有神職都出局（只要其中一邊全滅就算，這叫「屠邊」）。</li>
+</ul>
+
+<h4>三、每個角色的能力</h4>
+<p><b>🐺 狼人（陣營：狼人）</b></p>
+<ul>
+<li>夜晚輪到狼人時，所有狼人一起睜眼，用語音討論後各自選一個要殺的人。大家選一樣會提前結束；選的不同，票數多的人被殺，平票就隨機。</li>
+<li>可以選擇「今晚不殺」，也可以殺自己人或自己。</li>
+<li>白天可以按「💥 自爆」：你立刻出局，沒有遺言，白天直接結束、進入夜晚。警長競選或發言途中都可以自爆；自爆時如果正在競選警長，競選取消。</li>
+</ul>
+<p><b>👤 平民（陣營：好人）</b></p>
+<ul><li>沒有特殊能力，靠聽發言和投票找出狼人。</li></ul>
+<p><b>🔮 預言家（神職）</b></p>
+<ul>
+<li>每晚查驗一名玩家（不能查自己），會得知他是「好人」或「狼人」。只告訴你陣營，不會說他是哪個職業。</li>
+<li>查驗結果只有你看得到，畫面上會記錄每一晚的結果。</li>
+</ul>
+<p><b>🧪 女巫（神職）</b></p>
+<ul>
+<li>有一瓶<b>解藥</b>和一瓶<b>毒藥</b>，每瓶整局只能用一次，<b>同一晚只能用一瓶</b>。</li>
+<li>輪到你時，會被告訴昨晚被狼人襲擊的人是誰（如果狼人沒殺人，就不會有人）。</li>
+<li>解藥：救那個被襲擊的人。<b>只有第一晚可以救自己</b>，之後被襲擊就不能自救。</li>
+<li>毒藥：毒死任何一名存活的玩家（不能毒自己）。</li>
+</ul>
+<p><b>🔫 獵人（神職）</b></p>
+<ul>
+<li>出局時可以開槍帶走一個人：被狼人殺死、或被投票放逐時都可以。</li>
+<li><b>被女巫毒死就不能開槍</b>。被獵人帶走的人沒有遺言。</li>
+</ul>
+<p><b>🛡️ 守衛（神職，只有 12 人局才有）</b></p>
+<ul>
+<li>每晚守護一個人（可以守自己），被守護的人當晚不會被狼人殺死。</li>
+<li><b>不能連續兩晚守護同一個人</b>（可以不守護）。守衛擋不住女巫的毒藥。</li>
+<li><b>同守同救：</b>如果守衛守護的人，同一晚也被女巫用解藥救，那個人反而會死。</li>
+</ul>
+
+<h4>四、遊戲流程（一天一天輪流）</h4>
+<p><b>🌙 夜晚</b>（畫面會變暗，所有人請閉眼）。依下面的順序，輪到的角色才會看到操作畫面，其他人只會看到「請閉眼」：</p>
+<ol>
+<li>守衛：選擇守護誰（12 人局才有）。</li>
+<li>狼人：和同伴討論，選擇要殺誰。</li>
+<li>女巫：被告知昨晚被襲擊的人，決定用解藥、用毒藥，或什麼都不用。</li>
+<li>預言家：查驗一個人。</li>
+</ol>
+<p>如果某個角色這局有、但已經出局了，這一步還是會等幾秒，避免讓大家猜出誰還活著。這局根本沒有的角色（例如 11 人以下沒有守衛），這一步會直接跳過。</p>
+<p><b>☀️ 白天</b>：</p>
+<ol>
+<li><b>公布死訊：</b>系統公布昨晚死亡的人（只說座位和名字，不說身分）。沒人死就是「平安夜」。</li>
+<li><b>遺言：</b>只有「第一夜」死亡的玩家有遺言，依座位順序發言。第二夜以後，夜裡死的人沒有遺言。</li>
+<li><b>獵人開槍、警長交警徽：</b>如果死者是獵人（且不是被毒死），他可以開槍帶走一人；如果死者是警長，要把警徽交給別人（或撕毀）。</li>
+<li><b>警長競選（只有第一天、9 人以上）：</b>
+<ul>
+<li>所有人選擇「上警」或「不上警」。</li>
+<li>只有 1 人上警：直接當選；沒人上警：這局沒有警長；所有人都上警：取消競選。</li>
+<li>2 人以上上警：候選人依序發言，然後由「沒有上警」的人投票。平票就再投一次，還是平票就沒有警長。</li>
+<li>警長的票算 <b>1.5 票</b>，而且白天發言時<b>最後一個發言</b>。</li>
+</ul></li>
+<li><b>輪流發言：</b>每個存活的人依座位順序各說一次話。有警長就從警長的下一位開始、警長最後；沒有警長就從昨晚第一位死者的下一位開始（平安夜從 1 號開始）。輪到你發言時只有你的麥克風會開，說完按「結束發言」。</li>
+<li><b>投票放逐：</b>所有存活的人一起投票（可以棄票，不能投自己）。票數最多的人出局，並且有遺言；如果他是獵人可以開槍，是警長要交警徽。</li>
+<li><b>平票：</b>票數最高的人平票時，這幾個人依序「加賽發言」，然後<b>沒有平票的人</b>再投一次。如果還是平票，這天就是「平安日」，沒人出局。</li>
+</ol>
+<p>白天結束後回到夜晚，重複到其中一個陣營獲勝為止。每次有人出局，系統都會馬上檢查勝負。</p>
+
+<h4>五、語音規則</h4>
+<ul>
+<li>夜晚：只有狼人的麥克風和喇叭是開的，狼人互相討論；其他人聽不到、也不能說話。</li>
+<li>白天：只有輪到發言的人可以說話，所有人（包括出局的人）都聽得到他。</li>
+<li>投票和公布結果時，所有人都靜音。出局的人只能聽、不能說。</li>
+<li>遊戲結束後，所有人都可以自由聊天。</li>
+</ul>
+<h4>六、小提醒</h4>
+<ul>
+<li>8 人以下（6、7、8 人）沒有警長，直接輪流發言和投票；9 人以上才會在第一天選警長。</li>
+<li>如果你中途斷線超過約 20 秒，電腦會暫時幫你操作，重新連線後會自動回到遊戲。</li>
+<li>狼人可以自爆，其他人不能；自爆時系統會公開「某某自爆（狼人）」。</li>
+</ul>`;
 }
 function list(){
   const el=$('#list');if(!el)return;
@@ -220,7 +312,7 @@ function roomPage(){
     if(n>=6&&v.comp)h+=`<p class="c">目前 ${n} 人的配置：${Object.entries(v.comp).map(([r,c])=>RN[r]+'×'+c).join('、')}${n>=9?'（會選警長）':''}</p>`;
     h+=voiceHtml(v);
     h+=isHost?`<button ${n<6||n>12?'disabled':''} onclick="startGame()">開始遊戲</button><button class="g" ${n>=12?'disabled':''} onclick="addBot()">＋ 電腦玩家</button><button class="g" onclick="delBot()">－ 移除電腦</button>`:'<p class="c">等待房主開始…</p>';
-    a.innerHTML=h;return;
+    h+=rulesBox(n);a.innerHTML=h;return;
   }
   const [t1,t2]=phaseInfo(v),role=v.me&&v.me.role;
   if(v.status==='over')h+=`<div class="win">🏆 ${esc(v.winner)}獲勝！</div>`+(isHost?'<div style="text-align:center"><button onclick="again()">再來一局</button></div>':'<p class="c" style="text-align:center">等房主開始下一局…</p>');
@@ -234,7 +326,7 @@ function roomPage(){
     const talk=v.cur===p.id&&v.status==='play';
     return `<div class="card${p.alive?'':' dead'}${p.id===me.id?' me':''}${talk?' talk':''}">${seatTag(p)}<b>${esc(p.name)}</b>${p.id===me.id?'（你）':''}${p.sheriff?' 🏅':''}${talk?' 🎤':''}${(v.cands||[]).includes(p.id)?' 🙋':''}<div class="c">${p.alive?'存活':'💀 出局'}${p.role?'｜'+RN[p.role]:''}${p.online?'':'｜離線'}${p.bot?'｜電腦':''}</div></div>`}).join('')+'</div>';
   h+='<h3>遊戲記錄</h3><div class="log">'+v.log.slice().reverse().map(l=>'<div>'+esc(l.t)+'</div>').join('')+'</div>';
-  a.innerHTML=h;
+  h+=rulesBox(v.players.length);a.innerHTML=h;
 }
 function render(){
   document.body.classList.toggle('night',!!(room&&room.status==='play'&&room.phase==='night'));
