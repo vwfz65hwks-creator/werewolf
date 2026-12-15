@@ -1,7 +1,7 @@
 /* 狼人殺（標準版）遊戲規則核心 — 伺服器與瀏覽器共用 */
 (function(root){
 'use strict';
-const VERSION='w4';
+const VERSION='w5';
 const RN={wolf:'狼人',villager:'平民',seer:'預言家',witch:'女巫',hunter:'獵人',guard:'守衛'};
 const RDESC={
   wolf:'狼人陣營。每晚和同伴（用語音）討論，一起選一個人殺掉，也可以選擇不殺。白天可以按「自爆」：你立刻出局、沒有遺言，白天直接結束、進入夜晚。目標：讓平民全部出局，或讓神職（預言家、女巫、獵人、守衛）全部出局。',
